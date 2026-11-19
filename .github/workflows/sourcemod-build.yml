@@ -43,14 +43,10 @@ env:
   SOURCEMOD_VERSION: ${{ vars.SOURCEMOD_VERSION }}
 
 jobs:
-  build:
+  deps-smx:
     runs-on: ubuntu-latest
     outputs:
-      basename: ${{ steps.artifact.outputs.basename }}
-      prerelease: ${{ steps.artifact.outputs.prerelease }}
-      release_name: ${{ steps.artifact.outputs.release_name }}
-      tag: ${{ steps.artifact.outputs.tag }}
-      version: ${{ steps.artifact.outputs.version }}
+      cache-key: ${{ steps.cache-key.outputs.key }}
 
     steps:
       - name: Validate organization SourceMod version
@@ -64,16 +60,101 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Install SourceMod build dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes curl tar python3 make
 
-      - name: Compile SourceMod artifact
+      - name: Resolve dependency cache key
+        id: cache-key
+        shell: bash
         run: |
-          make deps-smx SOURCEMOD_ARCHIVE_URL=
-          make build-smx
-          make package-smx
+          echo "key=smx-deps-${{ runner.os }}-${{ env.SOURCEMOD_VERSION }}-${{ hashFiles('Makefile', 'scripts/deps/fetch-sourcemod.py') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependency cache
+        id: deps-cache-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: .deps/smx
+          key: ${{ steps.cache-key.outputs.key }}
+
+      - name: Fetch SourceMod dependencies
+        if: steps.deps-cache-restore.outputs.cache-hit != 'true'
+        run: make deps-smx PYTHON=python3 SOURCEMOD_ARCHIVE_URL=
+
+      - name: Save dependency cache
+        if: steps.deps-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .deps/smx
+          key: ${{ steps.cache-key.outputs.key }}
+
+  build-smx:
+    runs-on: ubuntu-latest
+    needs: deps-smx
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3 make
+
+      - name: Restore dependency cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .deps/smx
+          key: ${{ needs.deps-smx.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Build SMX
+        run: make build-smx PYTHON=python3
+
+      - name: Upload SMX build tree
+        uses: actions/upload-artifact@v6
+        with:
+          name: smx-build
+          path: .build/smx
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload compile log
+        uses: actions/upload-artifact@v6
+        with:
+          name: smx-compile-log
+          path: .build/build-smx-compile.log
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    runs-on: ubuntu-latest
+    needs: build-smx
+    outputs:
+      basename: ${{ steps.artifact.outputs.basename }}
+      prerelease: ${{ steps.artifact.outputs.prerelease }}
+      release_name: ${{ steps.artifact.outputs.release_name }}
+      tag: ${{ steps.artifact.outputs.tag }}
+      version: ${{ steps.artifact.outputs.version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3 make
+
+      - name: Download SMX build tree
+        uses: actions/download-artifact@v8
+        with:
+          name: smx-build
+          path: .build/smx
+
+      - name: Package SMX tree
+        run: make package-smx PYTHON=python3
 
       - name: Resolve artifact channel
         id: artifact
@@ -112,7 +193,7 @@ jobs:
 
   publish-channel:
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
-    needs: build
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,36 +205,36 @@ jobs:
       - name: Download validated ZIP
         uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.build.outputs.basename }}
+          name: ${{ needs.package.outputs.basename }}
           path: dist/release
 
       - name: Move channel tag
-        if: github.event_name != 'pull_request' && needs.build.outputs.version != ''
+        if: github.event_name != 'pull_request' && needs.package.outputs.version != ''
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f "${{ needs.build.outputs.tag }}" "$GITHUB_SHA"
-          git push origin "refs/tags/${{ needs.build.outputs.tag }}" --force
+          git tag -f "${{ needs.package.outputs.tag }}" "$GITHUB_SHA"
+          git push origin "refs/tags/${{ needs.package.outputs.tag }}" --force
 
       - name: Publish channel release
-        if: github.event_name != 'pull_request' && needs.build.outputs.version != ''
+        if: github.event_name != 'pull_request' && needs.package.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="${{ needs.build.outputs.tag }}"
-          title="${{ needs.build.outputs.release_name }}"
-          asset="dist/release/fortnite-emotes-extended-${{ needs.build.outputs.version }}.zip"
+          tag="${{ needs.package.outputs.tag }}"
+          title="${{ needs.package.outputs.release_name }}"
+          asset="dist/release/fortnite-emotes-extended-${{ needs.package.outputs.version }}.zip"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            if [[ "${{ needs.build.outputs.prerelease }}" == "true" ]]; then
+            if [[ "${{ needs.package.outputs.prerelease }}" == "true" ]]; then
               gh release edit "$tag" --title "$title" --prerelease
             else
               gh release edit "$tag" --title "$title" --latest
             fi
           else
-            if [[ "${{ needs.build.outputs.prerelease }}" == "true" ]]; then
+            if [[ "${{ needs.package.outputs.prerelease }}" == "true" ]]; then
               gh release create "$tag" --title "$title" --prerelease --target "$GITHUB_SHA"
             else
               gh release create "$tag" --title "$title" --latest --target "$GITHUB_SHA"

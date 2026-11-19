@@ -21,7 +21,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     outputs:
-      component: ${{ steps.release.outputs.component }}
+      basename: ${{ format('{0}-{1}', steps.release.outputs.component, steps.release.outputs.version) }}
       version: ${{ steps.release.outputs.version }}
       release_name: ${{ steps.release.outputs.release_name }}
       prerelease: ${{ steps.release.outputs.prerelease }}
@@ -45,12 +45,11 @@ jobs:
             exit 1
           fi
 
-  create-release:
-    if: startsWith(github.ref, 'refs/tags/')
+  deps-smx:
     needs: prepare-release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      cache-key: ${{ steps.cache-key.outputs.key }}
 
     steps:
       - name: Validate organization SourceMod version
@@ -63,27 +62,135 @@ jobs:
 
       - name: Check out repository
         uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
-      - name: Install SourceMod build dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes curl tar python3 make
 
-      - name: Verify GitHub CLI
-        run: gh --version
-
-      - name: Build SourceMod artifact
+      - name: Resolve dependency cache key
+        id: cache-key
+        shell: bash
         run: |
-          make deps-smx SOURCEMOD_ARCHIVE_URL=
-          make build-smx
-          make package-smx
+          echo "key=smx-deps-${{ runner.os }}-${{ env.SOURCEMOD_VERSION }}-${{ hashFiles('Makefile', 'scripts/deps/fetch-sourcemod.py') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependency cache
+        id: deps-cache-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: .deps/smx
+          key: ${{ steps.cache-key.outputs.key }}
+
+      - name: Fetch SourceMod dependencies
+        if: steps.deps-cache-restore.outputs.cache-hit != 'true'
+        run: make deps-smx PYTHON=python3 SOURCEMOD_ARCHIVE_URL=
+
+      - name: Save dependency cache
+        if: steps.deps-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: .deps/smx
+          key: ${{ steps.cache-key.outputs.key }}
+
+  build-smx:
+    runs-on: ubuntu-latest
+    needs: deps-smx
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3 make
+
+      - name: Restore dependency cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .deps/smx
+          key: ${{ needs.deps-smx.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Build SMX
+        run: make build-smx PYTHON=python3
+
+      - name: Upload SMX build tree
+        uses: actions/upload-artifact@v6
+        with:
+          name: smx-build
+          path: .build/smx
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload compile log
+        uses: actions/upload-artifact@v6
+        with:
+          name: smx-compile-log
+          path: .build/build-smx-compile.log
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs:
+      - prepare-release
+      - build-smx
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3 make
+
+      - name: Download SMX build tree
+        uses: actions/download-artifact@v8
+        with:
+          name: smx-build
+          path: .build/smx
+
+      - name: Package SMX tree
+        run: make package-smx PYTHON=python3
 
       - name: Package release assets
         env:
-          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
-        run: make release RELEASE_BASENAME="fortnite-emotes-extended-$RELEASE_VERSION"
+          RELEASE_BASENAME: ${{ needs.prepare-release.outputs.basename }}
+        run: make release RELEASE_BASENAME="$RELEASE_BASENAME"
+
+      - name: Upload release ZIP artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ needs.prepare-release.outputs.basename }}
+          path: dist/release/${{ needs.prepare-release.outputs.basename }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs:
+      - prepare-release
+      - package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download validated ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.prepare-release.outputs.basename }}
+          path: dist/release
+
+      - name: Verify GitHub CLI
+        run: gh --version
 
       - name: Create GitHub release
         env:
@@ -92,7 +199,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           title="${{ needs.prepare-release.outputs.release_name }}"
-          asset="dist/release/fortnite-emotes-extended-${{ needs.prepare-release.outputs.version }}.zip"
+          asset="dist/release/${{ needs.prepare-release.outputs.basename }}.zip"
 
           if gh release view "$tag" >/dev/null 2>&1; then
             if [[ "${{ needs.prepare-release.outputs.prerelease }}" == "true" ]]; then
