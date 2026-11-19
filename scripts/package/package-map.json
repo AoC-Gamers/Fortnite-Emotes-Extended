@@ -1,0 +1,53 @@
+{
+  "build": {
+    "plugins": {
+      "root": [
+        "fortnite_emotes_extended"
+      ]
+    },
+    "bz2_sidecars": [
+      "models",
+      "sound"
+    ],
+    "bz2_only_extensions": [
+      ".mp3"
+    ]
+  },
+  "artifact": {
+    "addons": {
+      "sourcemod": {
+        "scripting": {
+          "files": [
+            "fortnite_emotes_extended.sp"
+          ],
+          "dirs": [
+            "fnemotes"
+          ],
+          "include": {
+            "files": [
+              "fnemotes.inc"
+            ]
+          }
+        },
+        "translations": {
+          "all": true
+        },
+        "data": {
+          "dirs": [
+            "fnemotes"
+          ]
+        }
+      }
+    },
+    "models": {
+      "dirs": [
+        "fortnite_emotes"
+      ]
+    },
+    "sound": {
+      "dirs": [
+        "fortnite_emotes"
+      ]
+    }
+  }
+}

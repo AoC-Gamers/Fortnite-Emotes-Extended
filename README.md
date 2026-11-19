@@ -1,118 +1,15 @@
-# Fortnite-Emotes-Extended
+# Fortnite Emotes Extended
 
-## Resumen
+Emotes y bailes para Left 4 Dead 2 sobre SourceMod. El catálogo base incluye 36 emotes, 48 bailes, 60 sonidos y los tres archivos del modelo original.
 
-Este proyecto empaqueta y mantiene una variante orientada a Left 4 Dead 2 del plugin de emotes de Fortnite para SourceMod.
+## Instalación
 
-El objetivo del repositorio es ofrecer un artefacto instalable, consistente con el stack AoC, listo para servidor y FastDL, sin depender de includes privadas ni de compresiones manuales posteriores.
+1. Descarga el ZIP de [GitHub Releases](https://github.com/AoC-Gamers/Fortnite-Emotes-Extended/releases) y extráelo en `left4dead2/`.
+2. Descomprime los `.mp3.bz2` en su misma carpeta bajo `sound/fortnite_emotes/` para que el servidor pueda cargar los MP3. Conserva las copias comprimidas si usas FastDL.
+3. Carga el plugin o reinicia el servidor.
 
-El catalogo actual base incluye:
+Los modelos ya vienen en formato original y comprimido. Consulta [comandos, configuración y API](docs/emotes/README.md) o el [índice de documentación](docs/README.md).
 
-- 36 emotes
-- 48 dances
-- 60 archivos de sonido
-- 3 archivos de modelo para el rig original
+## Créditos
 
-## Comandos principales
-
-El plugin registra estos comandos para los jugadores y administradores:
-
-- sm_emote
-- sm_emotecode
-- sm_dance
-- sm_dancecode
-- sm_setemote
-- sm_setdance
-- sm_emotes_resources
-- sm_emotes_reloadresources
-
-## Configuracion relevante
-
-ConVars relevantes:
-
-- sm_emotes_cooldown
-- sm_emotes_sounds
-- sm_emotes_soundvolume
-- sm_emotes_hide_weapons
-- sm_emotes_hide_enemies
-- sm_emotes_teleportonend
-- sm_emotes_speed
-- sm_emotes_download_resources
-- sm_emotes_admin_flag_menu
-- sm_dances_admin_flag_menu
-
-## API publica
-
-La libreria publica registrada por el plugin es fnemotes.
-
-Interfaces expuestas:
-
-- native bool fnemotes_IsClientEmoting(int iClient)
-- forward void fnemotes_OnEmote(int iClient)
-
-La include publica distribuida para otros plugins es:
-
-- addons/sourcemod/scripting/include/fnemotes.inc
-
-## Artefactos CI
-
-El repositorio publica paquetes listos para instalar desde GitHub Releases:
-
-- fortnite-emotes-extended-latest.zip
-	- canal estable desde main
-- fortnite-emotes-extended-develop.zip
-	- canal de integracion desde develop
-- fortnite-emotes-extended-<version>.zip
-	- release versionada desde tags sourcemod/vX.Y.Z
-
-Canales:
-
-- channel/latest
-- channel/develop
-
-## Includes publicas
-
-Solo se distribuye la include publica:
-
-- addons/sourcemod/scripting/include/fnemotes.inc
-
-Las includes colors.inc, pause.inc, readyup.inc y vip_core.inc se usan solo para compilacion local del plugin y no forman parte del artefacto.
-
-Eso evita publicar dependencias de compilacion que pertenecen al entorno del servidor y no a la API publica del plugin.
-
-## Models y Sound
-
-Los assets de models y sound se empaquetan en el zip con sus archivos originales y con un sidecar .bz2 individual por cada archivo.
-
-Esto permite usar el mismo artefacto como base de despliegue del servidor y como origen para FastDL sin regenerar compresiones aparte.
-
-Layout de assets mantenido por CI:
-
-- models/fortnite_emotes/original/
-- sound/fortnite_emotes/original/
-
-En particular:
-
-- sound/fortnite_emotes/original contiene sonidos mp3
-- models/fortnite_emotes/original contiene los archivos mdl, vvd y dx90.vtx del modelo base
-
-## Instalacion rapida
-
-1. Descarga el zip del canal deseado desde GitHub Releases.
-2. Extrae el contenido en la raiz de left4dead2 del servidor.
-3. Verifica que el plugin quede en addons/sourcemod/plugins/.
-4. Reinicia el servidor o carga el plugin.
-
-## Uso desde otros plugins
-
-Si otro plugin necesita detectar si un cliente esta ejecutando un emote, solo debe consumir la include publica fnemotes.inc y enlazar contra la libreria fnemotes.
-
-No se deben redistribuir las includes locales del proyecto como parte de una API externa.
-
-## Origen
-
-Este proyecto parte del trabajo publicado en:
-
-- https://github.com/Franc1sco/Fortnite-Emotes-Extended/tree/l4d
-
-La variante mantenida aqui evoluciona como un repositorio independiente, con mejoras enfocadas a Left 4 Dead 2, al empaquetado reproducible por CI, al consumo por artifacts de GitHub Releases y a la integracion con el stack competitivo de AoC.
+Basado en la [variante para Left 4 Dead de Franc1sco](https://github.com/Franc1sco/Fortnite-Emotes-Extended/tree/l4d). Consulta la [licencia](LICENSE).

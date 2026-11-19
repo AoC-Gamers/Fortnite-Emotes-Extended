@@ -1,4 +1,25 @@
+# Editors and Python caches
+/.vscode/
+/.idea/
+__pycache__/
+*.pyc
 
-/.tmp
-/dist
-/.vscode
+# Repository-local settings and credentials
+/.env
+/.env.*
+!/.env.example
+!/.env.secret.example
+
+# Dependencies, build outputs and temporary directories
+/.deps/
+/.build/
+/.build-*.log
+/dist/
+/.tmp/
+/tmp/
+
+# Legacy local build directories
+/deps/
+/build/
+/build-linux/
+/build-windows/

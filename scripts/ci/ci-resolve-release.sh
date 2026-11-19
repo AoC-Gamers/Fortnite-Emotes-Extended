@@ -16,8 +16,8 @@ fi
 
 version="${tag_name#sourcemod/v}"
 
-if [[ -z "$version" ]]; then
-  echo "Could not resolve release version from tag: $tag_name" >&2
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+  echo "Tag version '$version' is not valid SemVer." >&2
   exit 1
 fi
 
@@ -28,9 +28,8 @@ if [[ "$version" == *-* ]]; then
   prerelease=true
 fi
 
-{
-  echo "component=fortnite-emotes-extended"
-  echo "version=$version"
-  echo "release_name=$release_name"
-  echo "prerelease=$prerelease"
-}
+printf '%s\n' \
+  "component=fortnite-emotes-extended" \
+  "version=$version" \
+  "release_name=$release_name" \
+  "prerelease=$prerelease" >> "${GITHUB_OUTPUT:-/dev/stdout}"
