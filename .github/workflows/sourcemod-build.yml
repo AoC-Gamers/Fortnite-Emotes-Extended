@@ -6,22 +6,28 @@ on:
       - main
       - develop
     paths:
-      - .github/workflows/sourcemod-build.yml
-      - scripts/ci-build-sourcemod.sh
-      - scripts/ci-validate-artifact.sh
-      - scripts/ci-package-release-assets.sh
+      - .gitattributes
+      - scripts/**
+      - Makefile
       - addons/sourcemod/**
-      - cfg/**
+      - README.md
+      - LICENSE
+      - NOTICES.md
+      - CHANGELOG.md
+      - .github/workflows/**
       - models/**
       - sound/**
   pull_request:
     paths:
-      - .github/workflows/sourcemod-build.yml
-      - scripts/ci-build-sourcemod.sh
-      - scripts/ci-validate-artifact.sh
-      - scripts/ci-package-release-assets.sh
+      - .gitattributes
+      - scripts/**
+      - Makefile
       - addons/sourcemod/**
-      - cfg/**
+      - README.md
+      - LICENSE
+      - NOTICES.md
+      - CHANGELOG.md
+      - .github/workflows/**
       - models/**
       - sound/**
   workflow_dispatch:
@@ -31,89 +37,123 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  SOURCEMOD_ARCHIVE_URL: https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7223-linux.tar.gz
+  SOURCEMOD_VERSION: ${{ vars.SOURCEMOD_VERSION }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      basename: ${{ steps.artifact.outputs.basename }}
+      prerelease: ${{ steps.artifact.outputs.prerelease }}
+      release_name: ${{ steps.artifact.outputs.release_name }}
+      tag: ${{ steps.artifact.outputs.tag }}
+      version: ${{ steps.artifact.outputs.version }}
 
     steps:
+      - name: Validate organization SourceMod version
+        shell: bash
+        run: |
+          if [[ ! "$SOURCEMOD_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Set the AoC-Gamers Actions variable SOURCEMOD_VERSION to a SourceMod branch such as 1.12."
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@v5
 
       - name: Install SourceMod build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes curl tar python3
-
-      - name: Verify GitHub CLI
-        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'develop')
-        run: gh --version
+          sudo apt-get install --yes curl tar python3 make
 
       - name: Compile SourceMod artifact
-        run: bash ./scripts/ci-build-sourcemod.sh
-
-      - name: Validate SourceMod artifact
-        run: bash ./scripts/ci-validate-artifact.sh
+        run: |
+          make deps-smx SOURCEMOD_ARCHIVE_URL=
+          make build-smx
+          make package-smx
 
       - name: Resolve artifact channel
-        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'develop')
         id: artifact
         shell: bash
         run: |
           case "${GITHUB_REF_NAME}" in
             main)
-              echo "version=latest" >> "$GITHUB_OUTPUT"
-              echo "name=fortnite-emotes-extended-latest" >> "$GITHUB_OUTPUT"
+              printf "%s\n" "version=latest" "basename=fortnite-emotes-extended-latest" >> "$GITHUB_OUTPUT"
               echo "tag=channel/latest" >> "$GITHUB_OUTPUT"
               echo "release_name=Latest" >> "$GITHUB_OUTPUT"
               echo "prerelease=false" >> "$GITHUB_OUTPUT"
               ;;
             develop)
-              echo "version=develop" >> "$GITHUB_OUTPUT"
-              echo "name=fortnite-emotes-extended-develop" >> "$GITHUB_OUTPUT"
+              printf "%s\n" "version=develop" "basename=fortnite-emotes-extended-develop" >> "$GITHUB_OUTPUT"
               echo "tag=channel/develop" >> "$GITHUB_OUTPUT"
               echo "release_name=Develop" >> "$GITHUB_OUTPUT"
               echo "prerelease=true" >> "$GITHUB_OUTPUT"
               ;;
+            *)
+              echo "basename=fortnite-emotes-extended-pr-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+              ;;
           esac
 
       - name: Package SourceMod artifact
-        if: github.event_name != 'pull_request' && steps.artifact.outputs.version != ''
         env:
-          RELEASE_VERSION: ${{ steps.artifact.outputs.version }}
-        run: bash ./scripts/ci-package-release-assets.sh
+          RELEASE_BASENAME: ${{ steps.artifact.outputs.basename }}
+        run: make release
+
+      - name: Upload validated ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.artifact.outputs.basename }}
+          path: dist/release/${{ steps.artifact.outputs.basename }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-channel:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Download validated ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.basename }}
+          path: dist/release
 
       - name: Move channel tag
-        if: github.event_name != 'pull_request' && steps.artifact.outputs.version != ''
+        if: github.event_name != 'pull_request' && needs.build.outputs.version != ''
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f "${{ steps.artifact.outputs.tag }}" "$GITHUB_SHA"
-          git push origin "refs/tags/${{ steps.artifact.outputs.tag }}" --force
+          git tag -f "${{ needs.build.outputs.tag }}" "$GITHUB_SHA"
+          git push origin "refs/tags/${{ needs.build.outputs.tag }}" --force
 
       - name: Publish channel release
-        if: github.event_name != 'pull_request' && steps.artifact.outputs.version != ''
+        if: github.event_name != 'pull_request' && needs.build.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="${{ steps.artifact.outputs.tag }}"
-          title="${{ steps.artifact.outputs.release_name }}"
-          asset="dist/release/fortnite-emotes-extended-${{ steps.artifact.outputs.version }}.zip"
+          tag="${{ needs.build.outputs.tag }}"
+          title="${{ needs.build.outputs.release_name }}"
+          asset="dist/release/fortnite-emotes-extended-${{ needs.build.outputs.version }}.zip"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            if [[ "${{ steps.artifact.outputs.prerelease }}" == "true" ]]; then
+            if [[ "${{ needs.build.outputs.prerelease }}" == "true" ]]; then
               gh release edit "$tag" --title "$title" --prerelease
             else
               gh release edit "$tag" --title "$title" --latest
             fi
           else
-            if [[ "${{ steps.artifact.outputs.prerelease }}" == "true" ]]; then
+            if [[ "${{ needs.build.outputs.prerelease }}" == "true" ]]; then
               gh release create "$tag" --title "$title" --prerelease --target "$GITHUB_SHA"
             else
               gh release create "$tag" --title "$title" --latest --target "$GITHUB_SHA"
